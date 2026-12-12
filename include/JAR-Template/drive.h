@@ -52,6 +52,8 @@ public:
   float drive_min_voltage;
   float drive_max_voltage;
   float drive_slew = 0.5;  // Tăng tốc tối đa (V mỗi 10 ms) khi đi thẳng; 0 = tắt
+  float turn_ks = 0;       // Điện áp tối thiểu khi quay để thắng ma sát (V); 0 = tắt
+  float apply_turn_ks(float output, float error, float settle_error);
   float drive_kp;
   float drive_ki;
   float drive_kd;

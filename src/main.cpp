@@ -20,7 +20,7 @@ Drive chassis(
 
   PORT1, -PORT2, PORT3, -PORT4,  // Holonomic: không dùng
   3, 2.75,                       // Cổng + đường kính forward tracker: không dùng
-  5.12,                          // ZERO_TRACKER_ODOM CÓ dùng: tâm robot -> bánh phải = 26cm / 2 = 13cm
+  5.12,                          // Không dùng nữa: odom đã đổi sang trung bình 2 bên (xem drive.cpp)
   1, -2.75, 5.5                  // Sideways tracker: không dùng
 );
 
@@ -71,14 +71,14 @@ void pre_auton() {
     Brain.Screen.printAt(5, 80, "Chassis Heading Reading:");
     Brain.Screen.printAt(5, 100, "%f", chassis.get_absolute_heading());
     Brain.Screen.printAt(5, 120, "Selected Auton:");
-    if (current_auton_selection < 7) {
+    if (current_auton_selection < 8) {
       Brain.Screen.printAt(5, 140, "Auton %d", current_auton_selection + 1);
     }
 
     if (Brain.Screen.pressing()) {
       while (Brain.Screen.pressing()) {}
       current_auton_selection++;
-    } else if (current_auton_selection == 7) {
+    } else if (current_auton_selection == 8) {
       current_auton_selection = 0;
     }
     task::sleep(10);
@@ -98,6 +98,7 @@ void autonomous(void) {
     case 4: full_test();           break;
     case 5: odom_test();           break;
     case 6: tank_odom_test();      break;
+    case 7: odom_route_1();        break;
   }
 }
 
@@ -174,11 +175,11 @@ void usercontrol(void) {
     // B: giữ thì đẩy steal ra, thả thì hút vào
     ToggleSteal.set(Controller1.ButtonB.pressing());
 
-    // X: hiệu chỉnh gyro rồi chạy drive_test (tạm thời để tune PID)
+    // X: hiệu chỉnh gyro rồi chạy odom_route_1 (tạm thời để thử odom)
     if (Controller1.ButtonX.pressing()) {
       auto_started = true;  // Dừng màn hình chọn auton để không đè lên kết quả test
       calibrate_inertial();
-      drive_test();
+      odom_route_1();
     }
 
     // Lái arcade, tốc độ quay giảm còn 80%

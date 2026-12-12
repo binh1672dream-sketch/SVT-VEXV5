@@ -53,9 +53,13 @@ int SidewaysTracker_port, float SidewaysTracker_diameter, float SidewaysTracker_
   E_ForwardTracker(ThreeWire.Port[to_port(ForwardTracker_port)]),
   E_SidewaysTracker(ThreeWire.Port[to_port(SidewaysTracker_port)])
 {
-    if (drive_setup == TANK_ONE_FORWARD_ENCODER || drive_setup == TANK_ONE_FORWARD_ROTATION || drive_setup == ZERO_TRACKER_ODOM){
+    if (drive_setup == TANK_ONE_FORWARD_ENCODER || drive_setup == TANK_ONE_FORWARD_ROTATION){
       odom.set_physical_distances(ForwardTracker_center_distance, 0);
-    } 
+    }
+    if (drive_setup == ZERO_TRACKER_ODOM){
+      // Dùng trung bình 2 bên = đúng tâm robot, nên khoảng cách tới tâm = 0
+      odom.set_physical_distances(0, 0);
+    }
     if (drive_setup == TANK_ONE_SIDEWAYS_ENCODER || drive_setup == TANK_ONE_SIDEWAYS_ROTATION || 
     drive_setup == TANK_TWO_ENCODER || drive_setup == TANK_TWO_ROTATION ||
     drive_setup == HOLONOMIC_TWO_ENCODER || drive_setup == HOLONOMIC_TWO_ROTATION){
@@ -269,10 +273,23 @@ void Drive::turn_to_angle(float angle, float turn_max_voltage, float turn_settle
   while( !turnPID.is_settled() ){
     float error = reduce_negative_180_to_180(angle - get_absolute_heading());
     float output = turnPID.compute(error);
+    output = apply_turn_ks(output, error, turn_settle_error);
     output = clamp(output, -turn_max_voltage, turn_max_voltage);
     drive_with_voltage(output, -output);
     task::sleep(10);
   }
+  // Quay xong thì tắt motor, nếu không điện áp cuối cùng vẫn được cấp và robot tự nhích
+  DriveL.stop(brake);
+  DriveR.stop(brake);
+}
+
+// kS: còn ngoài vùng đích mà lực đẩy về đích yếu hơn turn_ks thì nâng lên turn_ks (thắng ma sát).
+// Trong vùng đích hoặc lúc kD đang phanh thì giữ nguyên PID.
+float Drive::apply_turn_ks(float output, float error, float settle_error){
+  if (turn_ks > 0 && fabs(error) > settle_error && output * error >= 0 && fabs(output) < turn_ks) {
+    return copysign(turn_ks, error);
+  }
+  return output;
 }
 
 /**
@@ -308,7 +325,8 @@ void Drive::drive_distance(float distance, float heading, float drive_max_voltag
   PID headingPID(reduce_negative_180_to_180(heading - get_absolute_heading()), heading_kp, heading_ki, heading_kd, heading_starti);
   float start_average_position = (get_left_position_in()+get_right_position_in())/2.0;
   float average_position = start_average_position;
-  float prev_drive_output = 0;
+  // Slew bắt đầu từ tốc độ hiện tại (để nối lệnh không bị hãm về 0 rồi tăng lại)
+  float prev_drive_output = (DriveL.voltage(volt) + DriveR.voltage(volt)) / 2.0;
   while(drivePID.is_settled() == false){
     average_position = (get_left_position_in()+get_right_position_in())/2.0;
     float drive_error = distance+start_average_position-average_position;
@@ -376,7 +394,11 @@ void Drive::right_swing_to_angle(float angle, float swing_max_voltage, float swi
  */
 
 float Drive::get_ForwardTracker_position(){
-  if (drive_setup==ZERO_TRACKER_ODOM || drive_setup == TANK_ONE_SIDEWAYS_ENCODER || drive_setup == TANK_ONE_SIDEWAYS_ROTATION){
+  if (drive_setup==ZERO_TRACKER_ODOM){
+    // Trung bình trái + phải: quay tại chỗ thì 2 bên triệt tiêu, odom không bị trôi do bánh trượt khi quay
+    return((get_left_position_in() + get_right_position_in()) / 2.0);
+  }
+  if (drive_setup == TANK_ONE_SIDEWAYS_ENCODER || drive_setup == TANK_ONE_SIDEWAYS_ROTATION){
     return(get_right_position_in());
   }
   if (drive_setup==TANK_ONE_FORWARD_ENCODER || drive_setup == TANK_TWO_ENCODER || drive_setup == HOLONOMIC_TWO_ENCODER){
@@ -632,10 +654,14 @@ void Drive::turn_to_point(float X_position, float Y_position, float extra_angle_
   while(turnPID.is_settled() == false){
     float error = reduce_negative_180_to_180(to_deg(atan2(X_position-get_X_position(),Y_position-get_Y_position())) - get_absolute_heading() + extra_angle_deg);
     float output = turnPID.compute(error);
+    output = apply_turn_ks(output, error, turn_settle_error);
     output = clamp(output, -turn_max_voltage, turn_max_voltage);
     drive_with_voltage(output, -output);
     task::sleep(10);
   }
+  // Quay xong thì tắt motor, nếu không điện áp cuối cùng vẫn được cấp và robot tự nhích
+  DriveL.stop(brake);
+  DriveR.stop(brake);
 }
 
 /**

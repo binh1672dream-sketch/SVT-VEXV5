@@ -6,12 +6,13 @@
 //   exit conditions: (settle_error, settle_time, timeout)
 // ---------------------------------------------------------------------------
 void default_constants() {
-  chassis.set_drive_constants(10, 1.1, 0, 14, 0);    // Tune lần 2: kP 1.5 -> 1.1 giảm tốc sớm hơn (lần 1: kD 10 -> 14)
+  chassis.set_drive_constants(10, 1.1, 0, 11, 0);    // Tune lần 5: kD 14 -> 11 bớt rung lúc dừng (lần 2: kP 1.5 -> 1.1)
   chassis.set_heading_constants(6, .4, 0, 3, 0);     // Giữ hướng khi đi thẳng. Tune lần 4: kD 1 -> 3 giảm lắc
-  chassis.set_turn_constants(12, .4, .03, 3, 15);
+  chassis.set_turn_constants(8, .3, 0, 3.03, 0);     // Quay: tối đa 8V, kP .3, kD 3.03
+  chassis.turn_ks = 1.5;                              // Quay: ngoài vùng 1° luôn đẩy >= 1.5V để không đứng khựng vì ma sát
   chassis.set_swing_constants(12, .3, .001, 2, 15);
   chassis.set_drive_exit_conditions(0.5, 300, 5000);  // Tune lần 1: sai số cho phép 1.5 -> 0.5 in
-  chassis.set_turn_exit_conditions(1, 300, 3000);
+  chassis.set_turn_exit_conditions(1, 100, 2000);     // Quay: lệch < 1° trong 100 ms là xong
   chassis.set_swing_exit_conditions(1, 300, 3000);
   chassis.drive_slew = 0.4;                           // Tune lần 4: 0.3 -> 0.4 V mỗi 10 ms (lần 3: 0.5 -> 0.3)
 }
@@ -20,7 +21,7 @@ void odom_constants() {
   default_constants();
   chassis.heading_max_voltage = 10;
   chassis.drive_max_voltage = 8;
-  chassis.drive_settle_error = 3;
+  chassis.drive_settle_error = 1.5;
   chassis.boomerang_lead = .5;
   chassis.drive_min_voltage = 0;
 }
@@ -65,12 +66,12 @@ void sensor_check() {
   }
 }
 
-// Đi thẳng 1 tấm thảm (24 in = 61 cm), dừng 2 giây, rồi lùi về
+// Đi thẳng 2 tấm thảm (48 in = 122 cm), dừng 2 giây, rồi lùi về
 void drive_test() {
-  chassis.drive_distance(24);
-  print_result("Di toi 1 tam tham", 24);
+  chassis.drive_distance(48);
+  print_result("Di toi 2 tam tham", 48);
   wait(2000, msec);
-  chassis.drive_distance(-24);
+  chassis.drive_distance(-48);
   print_result("Lui ve", 0);
 }
 
@@ -98,6 +99,49 @@ void odom_test() {
   }
 }
 
+// In vị trí odom lên Brain để so với điểm mục tiêu
+void print_odom(const char *label, double target_x, double target_y) {
+  Brain.Screen.clearScreen();
+  Brain.Screen.printAt(5, 20, false, "%s", label);
+  Brain.Screen.printAt(5, 45, "Muc tieu: X %.1f  Y %.1f", target_x, target_y);
+  Brain.Screen.printAt(5, 70, "Odom:     X %.1f  Y %.1f", chassis.get_X_position(), chassis.get_Y_position());
+  Brain.Screen.printAt(5, 95, "Goc:      %.1f deg", chassis.get_absolute_heading());
+}
+
+void stop_drive() {
+  chassis.DriveL.stop(brake);
+  chassis.DriveR.stop(brake);
+}
+
+// Odom chạy liền mạch: đi thẳng 2 tấm thảm -> quay mặt về điểm xuất phát -> đi về -> quay lại 0°
+// Tọa độ (inch): xuất phát (0, 0) mặt hướng +Y, đích (0, 48)
+//
+// Cách nối lệnh (chaining) cho mượt:
+//   drive_to_point(x, y, minV, maxV, headingMaxV, settleErr, settleTime, timeout)
+//   - Bước giữa đường: settleTime = 0 -> vừa tới gần là chuyển lệnh ngay, không đứng chờ
+//   - minV > 0 -> đi XUYÊN qua điểm mà không giảm tốc về 0 (dùng cho điểm trung gian)
+//   - Bước cuối: dùng lệnh thường để dừng chính xác
+void odom_drive_test() {
+  odom_constants();
+  chassis.set_coordinates(0, 0, 0);
+
+  // 1. Đi xuyên qua điểm giữa (0, 24) giữ tối thiểu 5V, rồi tới (0, 48) và chuyển lệnh ngay
+  chassis.drive_to_point(0, 24, 5, 8, 10, 4, 0, 3000);
+  chassis.drive_to_point(0, 48, 0, 8, 10, 2, 0, 3000);
+
+  // 2. Quay mặt về điểm xuất phát
+  chassis.turn_to_point(0, 0);
+
+  // 3. Đi về: xuyên qua (0, 24) rồi dừng chính xác ở (0, 0)
+  chassis.drive_to_point(0, 24, 5, 8, 10, 4, 0, 3000);
+  chassis.drive_to_point(0, 0);
+
+  // 4. Quay lại hướng ban đầu
+  chassis.turn_to_angle(0);
+  stop_drive();
+  print_odom("Ve (0, 0), quay ve 0 deg", 0, 0);
+}
+
 void tank_odom_test() {
   odom_constants();
   chassis.set_coordinates(0, 0, 0);
@@ -105,6 +149,35 @@ void tank_odom_test() {
   chassis.drive_to_point(24, 24);
   chassis.drive_to_point(0, 0);
   chassis.turn_to_angle(0);
+}
+
+// Đường odom 1. Xuất phát (0, 0), mặt hướng 0°, quay phải = góc tăng
+// Dùng hàm có sẵn của JAR (gyro giữ góc khi đi, odom chạy nền):
+//   drive_distance(quãng, góc, maxV, heading maxV, sai số in, giữ ms, timeout ms)
+//   turn_to_angle(góc, maxV, sai số độ, giữ ms, timeout ms)
+void odom_route_1() {
+  default_constants();
+  chassis.set_coordinates(0, 0, 0);
+
+  chassis.drive_distance(-15, 0, 10, 6, 1, 100, 1500);     // 1. Lùi 15 in
+  chassis.turn_to_angle(90, 8, 1, 100, 1000);              // 2. Quay phải 90°   -> 90°
+  chassis.drive_distance(-12, 90, 10, 6, 1, 100, 1500);    // 3. Lùi 12 in
+  chassis.drive_distance(18, 90, 10, 6, 1, 100, 1500);     // 4. Tiến 18 in
+  chassis.turn_to_angle(45, 8, 1, 100, 800);               // 5. Quay trái 45°   -> 45°
+  chassis.drive_distance(-37, 45, 10, 6, 1, 100, 2300);    // 6. Lùi 35 in
+  chassis.turn_to_angle(180, 8, 1, 100, 1300);             // 7. Quay phải 135°  -> 180°
+  chassis.drive_distance(-24, 180, 10, 6, 1, 100, 1800);   // 8. Lùi 1 thảm
+  chassis.drive_distance(18, 180, 10, 6, 1, 100, 1500);    // 9. Tiến 18 in
+  chassis.turn_to_angle(135, 8, 1, 100, 800);              // 10. Quay trái 45°  -> 135°
+  chassis.drive_distance(-37, 135, 10, 6, 1, 100, 2300);   // 11. Lùi 35 in
+  chassis.turn_to_angle(270, 8, 1, 100, 1300);             // 12. Quay phải 135° -> 270°
+  chassis.drive_distance(-24, 270, 10, 6, 1, 100, 1800);   // 13. Lùi 1 thảm
+
+  stop_drive();
+  Brain.Screen.clearScreen();
+  Brain.Screen.printAt(5, 20, false, "Odom route 1 xong");
+  Brain.Screen.printAt(5, 45, "X %.1f  Y %.1f", chassis.get_X_position(), chassis.get_Y_position());
+  Brain.Screen.printAt(5, 70, "Goc %.1f deg", chassis.get_absolute_heading());
 }
 
 // ---------------------------------------------------------------------------
