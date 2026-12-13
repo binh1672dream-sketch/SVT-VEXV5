@@ -1,4 +1,5 @@
 #include "vex.h"
+#include "vex_global.h"
 
 
 using namespace vex;
@@ -71,14 +72,14 @@ void pre_auton() {
     Brain.Screen.printAt(5, 80, "Chassis Heading Reading:");
     Brain.Screen.printAt(5, 100, "%f", chassis.get_absolute_heading());
     Brain.Screen.printAt(5, 120, "Selected Auton:");
-    if (current_auton_selection < 8) {
+    if (current_auton_selection < 9) {
       Brain.Screen.printAt(5, 140, "Auton %d", current_auton_selection + 1);
     }
 
     if (Brain.Screen.pressing()) {
       while (Brain.Screen.pressing()) {}
       current_auton_selection++;
-    } else if (current_auton_selection == 8) {
+    } else if (current_auton_selection == 9) {
       current_auton_selection = 0;
     }
     task::sleep(10);
@@ -99,6 +100,7 @@ void autonomous(void) {
     case 5: odom_test();           break;
     case 6: tank_odom_test();      break;
     case 7: odom_route_1();        break;
+    case 8: recorded_auton();      break;
   }
 }
 
@@ -112,6 +114,8 @@ void usercontrol(void) {
   CascadeRotation.setPosition(0, degrees);
 
   while (true) {
+    recorder_update();   // LEFT: bắt đầu / dừng ghi lái -> in code auton (xem recorder.cpp)
+
     LeftFront.setMaxTorque(127, percent);
     Cascade.setMaxTorque(127, percent);
     Cascade.setVelocity(127, percent);
@@ -142,10 +146,11 @@ void usercontrol(void) {
 
     // Tự kẹp khi cảm biến thấy vật < 120 mm, sẵn sàng lại khi > 200 mm
     double distance = ClampSensor.objectDistance(mm);
-    if (!clampReady && distance > 200) {
+    if (!clampReady && distance > 200 ) {
+
       clampReady = true;
     }
-    if (clampReady && distance < 80) {
+    if (clampReady && distance < 100) {
       Clamp.set(true);
       clampReady = false;
     }
@@ -179,12 +184,12 @@ void usercontrol(void) {
     if (Controller1.ButtonX.pressing()) {
       auto_started = true;  // Dừng màn hình chọn auton để không đè lên kết quả test
       calibrate_inertial();
-      odom_route_1();
+      recorded_auton();
     }
 
     // Lái arcade, tốc độ quay giảm còn 80%
     double throttle = Controller1.Axis3.position();
-    double turn = Controller1.Axis1.position() * 0.95;
+    double turn = Controller1.Axis1.position() * 0.9;
     chassis.drive_with_voltage((throttle + turn) * 0.12, (throttle - turn) * 0.12);
 
     wait(20, msec);
