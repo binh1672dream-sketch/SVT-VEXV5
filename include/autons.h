@@ -17,4 +17,5 @@ void tank_odom_test();
 void odom_drive_test();
 void odom_route_1();
 void recorded_auton();
+void skill_code();
 void recorder_update();

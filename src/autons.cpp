@@ -325,10 +325,49 @@ bool autoClampOn = false;   // Bật/tắt auto clamp trong auton
 // Auto clamp: đang bật mà thấy pin < 120 mm thì kẹp, nhấc cascade 1 tí rồi tự tắt
 int autonClampTask() {
   while (true) {
-    if (autoClampOn && ClampSensor.objectDistance(mm) < 160) {
+    if (autoClampOn && ClampSensor.objectDistance(mm) < 170) {
       Clamp.set(true);
       Cascade.spinFor(reverse, 150, deg, 90, velocityUnits::pct, false);
       autoClampOn = false;
+    }
+    task::sleep(20);
+  }
+  return 0;
+}
+
+bool autoClampNoLiftOn = false;   // Bật/tắt auto clamp KHÔNG nâng cc
+
+// Auto clamp không nâng: đang bật mà thấy pin < 170 mm thì chỉ kẹp rồi tự tắt
+int autonClampNoLiftTask() {
+  while (true) {
+    if (autoClampNoLiftOn && ClampSensor.objectDistance(mm) < 170) {
+      Clamp.set(true);
+      Cascade.spinFor(reverse, 30, deg, 90, velocityUnits::pct, false);
+      autoClampNoLiftOn = false;
+    }
+    task::sleep(20);
+  }
+  return 0;
+}
+
+
+bool cascadeHomeOn = false;   // Bật = cascade tự hạ về vị trí đầu (rotation cổng 4 = 0), robot không chờ
+
+// Hạ cascade về vị trí đầu theo rotation cổng 4. Gần tới thì chậm lại, tối đa 1 s
+int cascadeHomeTask() {
+  while (true) {
+    if (cascadeHomeOn) {
+      float start = CascadeRotation.position(deg);
+      int t = 0;
+      while (cascadeHomeOn && t < 1000) {
+        float pos = CascadeRotation.position(deg);
+        if (fabs(pos) < 10 || pos * start < 0) break;   // Tới vị trí đầu (hoặc vừa qua) thì dừng
+        Cascade.spin(fwd, fabs(pos) > 60 ? 100 : 30, percent);
+        task::sleep(10);
+        t += 10;
+      }
+      Cascade.stop(hold);
+      cascadeHomeOn = false;
     }
     task::sleep(20);
   }
@@ -386,45 +425,201 @@ void recorded_auton() {
   Cascade.setTimeout(1000, msec);
   Clamp.set(true);
   ToggleSteal.set(true);
-  chassis.drive_distance(-15, 0, 10, 6, 1, 0, 1200);
-  ToggleSteal.set(false);          // Nối luôn sang quay
+  chassis.drive_distance(-15, 0, 10, 6, 1, 0, 1200);          // Lùi 15 in, nối luôn sang quay
+  ToggleSteal.set(false);
 
-  Cascade.spinFor(reverse, 400, deg, 90, velocityUnits::pct, false);
-  chassis.turn_to_angle(270, 8, 2, 0, 900);                    // Lệch < 2° là đi luôn
-  chassis.drive_distance(-13, 270, 10, 6, 1, 50, 1200);      // Dừng hẳn để hạ + nhả
-  Cascade.spinFor(fwd, 400, deg, 90, velocityUnits::pct);
-  Clamp.set(false);
-    wait(100, msec);  
-  chassis.drive_distance(10, 270, 10, 6, 1.5, 0, 900);          // Nối luôn sang quay
+  Cascade.spinFor(reverse, 400, deg, 90, velocityUnits::pct, false);  // Nâng cc
+  chassis.turn_to_angle(270, 8, 2, 0, 900);                   // Quay về 270, lệch < 2° là đi luôn
+  chassis.drive_distance(-13, 270, 10, 6, 1, 50, 1200);       // Lùi 13 in, dừng hẳn để hạ + nhả
+  Cascade.spinFor(fwd, 400, deg, 90, velocityUnits::pct);     // Hạ cc
+  Clamp.set(false);                                           // Nhả
+  wait(100, msec);
+  chassis.drive_distance(9, 270, 10, 6, 1.5, 0, 900);         // Tiến 9 in, nối luôn sang quay
 
-  chassis.turn_to_angle(228, 8, 2, 0, 800);
-  chassis.drive_distance(-19.5, 228, 5, 6, 1, 50, 1500);
-  chassis.turn_to_angle(190, 8, 2, 0, 1200);
-  chassis.drive_distance(-4, 190, 3, 6, 1, 50, 1500);      // Lùi vào kẹp pin                              // Bánh trái đứng yên
-    Clamp.set(true); // Bánh phải tiến về chỗ cũ
+  chassis.turn_to_angle(220, 8, 2, 0, 800);                   // Quay về 220
+  chassis.drive_with_voltage(-10, -10);                       // Lùi 10V, không giữ heading
+  wait(1500, msec);                                           // Lùi trong 1.5 s
+  chassis.DriveL.stop(brake);
+  chassis.DriveR.stop(brake);
+  Clamp.set(true);                                            // Kẹp
+  wait(100, msec);
   Cascade.spinFor(reverse, 473, deg, 90, velocityUnits::pct, false);  // Vừa quay vừa nâng
 
-  chassis.turn_to_angle(-14, 8, 2, 0, 1200);
-  chassis.drive_distance(-14, -14, 10, 6, 1, 50, 1000);
-  Cascade.spinFor(fwd, 420, deg, 90, velocityUnits::pct);
-  Clamp.set(false);
+  chassis.turn_to_angle(-14, 8, 2, 0, 1200);                  // Quay về -14
+  chassis.drive_distance(-14, -14, 10, 6, 1, 50, 1000);       // Lùi 14 in
+  Cascade.spinFor(fwd, 420, deg, 90, velocityUnits::pct);     // Hạ cc
+  Clamp.set(false);                                           // Nhả
 
-  chassis.drive_distance(7, -14, 10, 6, 1, 0, 500); 
-  chassis.turn_to_angle(70, 8, 2, 0, 800);             // Tiến ra 2 in rồi swing luôn
+  chassis.drive_distance(7, -14, 10, 6, 1, 0, 500);           // Tiến 7 in, nối luôn sang quay
+  chassis.turn_to_angle(70, 8, 2, 0, 800);                    // Quay về 70
 
-  chassis.drive_distance(-33, 70, 10, 6, 1, 0, 1500);         // Lùi 30 in, nối luôn sang quay
-  chassis.turn_to_angle(145, 8, 2, 0, 800);                    // Đối xứng với 220
-  chassis.drive_distance(-17   , 145, 5, 6, 1, 50, 1500);         // Lùi vào kẹp pin
-  chassis.DriveR.setTimeout(700, msec);                        // Bánh phải kẹt thì sau 0.7 s bỏ qua
-  chassis.DriveL.stop(coast);                                  // Thả trôi 2 bên trước khi swing
+  chassis.drive_distance(-33, 70, 10, 6, 1, 0, 1500);         // Lùi 33 in, nối luôn sang quay
+  chassis.turn_to_angle(145, 8, 2, 0, 800);                   // Quay về 145
+  chassis.drive_distance(-17, 145, 5, 6, 1, 50, 1500);        // Lùi 17 in vào pin
+  chassis.DriveR.setTimeout(700, msec);                       // Bánh phải kẹt thì sau 0.7 s bỏ qua
+  chassis.DriveL.stop(coast);                                 // Thả trôi 2 bên trước khi swing
   chassis.DriveR.stop(coast);
-  chassis.DriveR.spinFor(reverse, 300, deg, 80, velocityUnits::pct);
-   // Bánh phải lùi
-  Clamp.set(true);
-  wait(100, msec);                                             // Chờ kẹp đóng
-  chassis.DriveR.spinFor(fwd, 300, deg, 80, velocityUnits::pct);
-   chassis.turn_to_angle(20, 8, 2, 0, 800);
-   chassis.drive_distance(-14, 20, 10, 6, 1, 50, 1000);
-  Cascade.spinFor(fwd, 420, deg, 90, velocityUnits::pct);
-  Clamp.set(false);      // Bánh phải tiến về chỗ cũ
+  chassis.DriveR.spinFor(reverse, 300, deg, 80, velocityUnits::pct);  // Bánh phải lùi
+  Clamp.set(true);                                            // Kẹp
+  wait(100, msec);                                            // Chờ kẹp đóng
+  chassis.DriveR.spinFor(fwd, 300, deg, 80, velocityUnits::pct);  // Bánh phải tiến về chỗ cũ
+  chassis.turn_to_angle(20, 8, 2, 0, 800);                    // Quay về 20
+  chassis.drive_distance(-14, 20, 10, 6, 1, 50, 1000);        // Lùi 14 in
+  Cascade.spinFor(fwd, 420, deg, 90, velocityUnits::pct);     // Hạ cc
+  Clamp.set(false);                                           // Nhả
+}
+
+// Auton 10: Skill
+void skill_code() {
+  task backgroundClamp(autonClampTask);                       // Auto clamp có nâng (bật bằng autoClampOn)
+  task backgroundClampNoLift(autonClampNoLiftTask);           // Auto clamp không nâng (bật bằng autoClampNoLiftOn)
+  task backgroundCascadeHome(cascadeHomeTask);                // Hạ cc về vị trí đầu (bật bằng cascadeHomeOn)
+  default_constants();
+  Cascade.setTimeout(1000, msec);
+
+  // Pin 1 (đoạn đầu odom_route_1)
+  ToggleSteal.set(true);
+  Cascade.spinFor(reverse, 300, deg, 100, velocityUnits::pct, false);  // Vừa lùi vừa nâng cc
+  chassis.drive_distance(-15, 0, 12, 6, 1, 50, 1200);         // Lùi 15 in
+  ToggleSteal.set(false);
+  chassis.turn_to_angle(90, 8, 1.5, 50, 900);                 // Quay về 90
+  chassis.drive_distance(-13, 90, 6, 6, 1, 50, 1000);         // Lùi 13 in
+  Cascade.spinFor(fwd, 220, deg, 100);                        // Hạ 220 để ghi điểm
+  Clamp.set(false);                                           // Nhả
+  wait(50, msec);
+  cascadeHomeOn = true;                                       // Hạ nốt về vị trí đầu (rotation), không chờ
+
+  // Pin 2
+  chassis.drive_distance(18, 90, 12, 6, 2, 0, 1000);          // Tiến 18 in, nối luôn sang quay
+  chassis.turn_to_angle(45, 8, 1.5, 50, 700);                 // Quay về 45
+  autoClampOn = true;                                         // Bật auto clamp (có nâng cc)
+  chassis.drive_distance(-37, 45, 6, 6, 1, 50, 2000);         // Lùi 37 in vào pin
+  autoClampOn = false;
+  Cascade.spinFor(reverse, 300, deg, 100, velocityUnits::pct, false);  // Vừa quay vừa nâng cc
+  chassis.turn_to_angle(180, 8, 1.5, 50, 1100);               // Quay về 180
+  chassis.drive_distance(-24, 180, 12, 6, 1, 50, 1500);       // Lùi 24 in
+  Cascade.spinFor(fwd, 180, deg, 100);                        // Hạ 180 để ghi điểm
+  Clamp.set(false);                                           // Nhả
+  wait(50, msec);
+  cascadeHomeOn = true;                                       // Hạ nốt về vị trí đầu (rotation), không chờ
+
+  // Pin 3
+  chassis.drive_distance(18, 180, 12, 6, 2, 0, 1000);         // Tiến 18 in, nối luôn sang quay
+  chassis.turn_to_angle(135, 8, 1.5, 50, 700);                // Quay về 135
+  autoClampOn = true;                                         // Bật auto clamp (có nâng cc)
+  chassis.drive_distance(-37, 135, 6, 6, 1, 50, 2000);        // Lùi 37 in vào pin
+  autoClampOn = false;
+  Cascade.spinFor(reverse, 345, deg, 100, velocityUnits::pct, false);  // Vừa quay vừa nâng cc
+  chassis.turn_to_angle(270, 8, 1.5, 50, 1100);               // Quay về 270
+  chassis.drive_distance(-24, 270, 8, 6, 1, 50, 1500);        // Lùi 24 in
+  Cascade.spinFor(fwd, 150, deg, 65, velocityUnits::pct);     // Hạ 150 để ghi điểm, 65% tốc
+  Clamp.set(false);                                           // Nhả
+  wait(50, msec);
+  cascadeHomeOn = true;                                       // Hạ nốt về vị trí đầu (rotation), không chờ
+
+  // Lượt 1: nâng 700
+  chassis.drive_distance(32, 270, 12, 6, 1.5, 0, 1800);       // Tiến 32 in, nối luôn sang quay
+  chassis.turn_to_angle(180, 8, 2, 0, 900);                   // Quay trái 90 (về 180)
+  autoClampNoLiftOn = true;                                   // Bật auto clamp (không nâng cc)
+  chassis.drive_distance(-18, 180, 11, 6, 1, 50, 1200);       // Lùi 18 in vào pin, thấy pin là tự kẹp
+  autoClampNoLiftOn = false;
+  chassis.drive_distance(15, 180, 12, 6, 1.5, 0, 1000);       // Tiến 15 in
+  chassis.turn_to_angle(270, 8, 2, 0, 900);                   // Quay phải 90 (về 270)
+  Cascade.spinFor(reverse, 700, deg, 100, velocityUnits::pct, false);  // Quay xong mới nâng (vừa lùi vừa nâng)
+  chassis.drive_distance(-34, 270, 4, 6, 1, 50, 3500);        // Lùi 34 in về goal, 4V
+  Cascade.spinFor(fwd, 150, deg, 65, velocityUnits::pct);     // Hạ 150 để ghi điểm, 65% tốc
+  Clamp.set(false);                                           // Nhả
+  wait(50, msec);
+  cascadeHomeOn = true;                                       // Hạ nốt về vị trí đầu (rotation), không chờ
+
+  // Lượt 2: nâng 800
+  chassis.drive_distance(32, 270, 12, 6, 1.5, 0, 1800);       // Tiến 32 in, nối luôn sang quay
+  chassis.turn_to_angle(180, 8, 2, 0, 900);                   // Quay trái 90 (về 180)
+  autoClampNoLiftOn = true;                                   // Bật auto clamp (không nâng cc)
+  chassis.drive_distance(-18, 180, 11, 6, 1, 50, 1200);       // Lùi 18 in vào pin, thấy pin là tự kẹp
+  autoClampNoLiftOn = false;
+  chassis.drive_distance(15, 180, 12, 6, 1.5, 0, 1000);       // Tiến 15 in
+  chassis.turn_to_angle(270, 8, 2, 0, 900);                   // Quay phải 90 (về 270)
+  Cascade.spinFor(reverse, 800, deg, 100, velocityUnits::pct, false);  // Quay xong mới nâng (vừa lùi vừa nâng)
+  chassis.drive_distance(-34, 270, 4, 6, 1, 50, 3500);        // Lùi 34 in về goal, 4V
+  Cascade.spinFor(fwd, 150, deg, 65, velocityUnits::pct);     // Hạ 150 để ghi điểm, 65% tốc
+  Clamp.set(false);                                           // Nhả
+  wait(50, msec);
+  cascadeHomeOn = true;                                       // Hạ nốt về vị trí đầu (rotation), không chờ
+
+  // Lượt 3: nâng 1100
+  chassis.drive_distance(32, 270, 12, 6, 1.5, 0, 1800);       // Tiến 32 in, nối luôn sang quay
+  chassis.turn_to_angle(180, 8, 2, 0, 900);                   // Quay trái 90 (về 180)
+  autoClampNoLiftOn = true;                                   // Bật auto clamp (không nâng cc)
+  chassis.drive_distance(-18, 180, 11, 6, 1, 50, 1200);       // Lùi 18 in vào pin, thấy pin là tự kẹp
+  autoClampNoLiftOn = false;
+  chassis.drive_distance(15, 180, 12, 6, 1.5, 0, 1000);       // Tiến 15 in
+  chassis.turn_to_angle(270, 8, 2, 0, 900);                   // Quay phải 90 (về 270)
+  Cascade.spinFor(reverse, 1100, deg, 100, velocityUnits::pct, false);  // Quay xong mới nâng (vừa lùi vừa nâng)
+  chassis.drive_distance(-35, 270, 5, 6, 1, 50, 2300);        // Lùi 35 in về goal
+  Cascade.spinFor(fwd, 150, deg, 65, velocityUnits::pct);     // Hạ 150 để ghi điểm, 65% tốc
+  Clamp.set(false);                                           // Nhả
+  wait(50, msec);
+  cascadeHomeOn = true;                                       // Hạ nốt về vị trí đầu (rotation), không chờ
+
+  // ===== Goal mới: 4 lượt, vẫn lấy pin ở chỗ cũ =====
+  // Lượt 4: nâng 300 (như Pin 1) (lấy pin theo đường cũ 1 lần)
+  chassis.drive_distance(32, 270, 12, 6, 1.5, 0, 1800);       // Tiến 32 in, nối luôn sang quay
+  chassis.turn_to_angle(180, 8, 2, 0, 900);                   // Quay trái 90 (về 180)
+  autoClampNoLiftOn = true;                                   // Bật auto clamp (không nâng cc)
+  chassis.drive_distance(-18, 180, 11, 6, 1, 50, 1200);       // Lùi 18 in vào pin, thấy pin là tự kẹp
+  autoClampNoLiftOn = false;
+  chassis.drive_distance(20, 180, 12, 6, 1.5, 0, 1000);       // Tiến 20 in
+  chassis.turn_to_angle(320, 8, 2, 0, 1100);                  // Quay phải 140 (về 320)
+  Cascade.spinFor(reverse, 300, deg, 100, velocityUnits::pct, false);  // Quay xong mới nâng
+  chassis.drive_distance(-21, 320, 4, 6, 1, 50, 2500);        // Lùi 21 in vào goal mới, 4V
+  Cascade.spinFor(fwd, 150, deg, 65, velocityUnits::pct);     // Hạ 150 để ghi điểm, 65% tốc
+  Clamp.set(false);                                           // Nhả
+  wait(50, msec);
+  cascadeHomeOn = true;                                       // Hạ nốt về vị trí đầu (rotation), không chờ
+
+  // Lượt 5: nâng 450 (như Pin 2) (đi ngược lại về lấy pin)
+  chassis.drive_distance(12, 320, 12, 6, 1.5, 0, 900);        // Tiến 12 in ra khỏi goal
+  chassis.turn_to_angle(180, 8, 2, 0, 1100);                  // Quay trái 140 (về 180)
+  autoClampNoLiftOn = true;                                   // Bật auto clamp (không nâng cc)
+  chassis.drive_distance(-25, 180, 11, 6, 1, 50, 1200);       // Lùi 25 in về chỗ pin, thấy pin là tự kẹp
+  autoClampNoLiftOn = false;
+  chassis.drive_distance(20, 180, 12, 6, 1.5, 0, 1000);       // Tiến 20 in
+  chassis.turn_to_angle(320, 8, 2, 0, 1100);                  // Quay phải 140 (về 320)
+  Cascade.spinFor(reverse, 450, deg, 100, velocityUnits::pct, false);  // Quay xong mới nâng
+  chassis.drive_distance(-21, 320, 4, 6, 1, 50, 2500);        // Lùi 21 in vào goal mới, 4V
+  Cascade.spinFor(fwd, 150, deg, 65, velocityUnits::pct);     // Hạ 150 để ghi điểm, 65% tốc
+  Clamp.set(false);                                           // Nhả
+  wait(50, msec);
+  cascadeHomeOn = true;                                       // Hạ nốt về vị trí đầu (rotation), không chờ
+
+  // Lượt 6: nâng 700 (như lượt 1) (đi ngược lại về lấy pin)
+  chassis.drive_distance(12, 320, 12, 6, 1.5, 0, 900);        // Tiến 12 in ra khỏi goal
+  chassis.turn_to_angle(180, 8, 2, 0, 1100);                  // Quay trái 140 (về 180)
+  autoClampNoLiftOn = true;                                   // Bật auto clamp (không nâng cc)
+  chassis.drive_distance(-25, 180, 11, 6, 1, 50, 1200);       // Lùi 25 in về chỗ pin, thấy pin là tự kẹp
+  autoClampNoLiftOn = false;
+  chassis.drive_distance(20, 180, 12, 6, 1.5, 0, 1000);       // Tiến 20 in
+  chassis.turn_to_angle(320, 8, 2, 0, 1100);                  // Quay phải 140 (về 320)
+  Cascade.spinFor(reverse, 700, deg, 100, velocityUnits::pct, false);  // Quay xong mới nâng
+  chassis.drive_distance(-21, 320, 4, 6, 1, 50, 2500);        // Lùi 21 in vào goal mới, 4V
+  Cascade.spinFor(fwd, 150, deg, 65, velocityUnits::pct);     // Hạ 150 để ghi điểm, 65% tốc
+  Clamp.set(false);                                           // Nhả
+  wait(50, msec);
+  cascadeHomeOn = true;                                       // Hạ nốt về vị trí đầu (rotation), không chờ
+
+  // Lượt 7: nâng 800 (như lượt 2) (đi ngược lại về lấy pin)
+  chassis.drive_distance(12, 320, 12, 6, 1.5, 0, 900);        // Tiến 12 in ra khỏi goal
+  chassis.turn_to_angle(180, 8, 2, 0, 1100);                  // Quay trái 140 (về 180)
+  autoClampNoLiftOn = true;                                   // Bật auto clamp (không nâng cc)
+  chassis.drive_distance(-25, 180, 11, 6, 1, 50, 1200);       // Lùi 25 in về chỗ pin, thấy pin là tự kẹp
+  autoClampNoLiftOn = false;
+  chassis.drive_distance(20, 180, 12, 6, 1.5, 0, 1000);       // Tiến 20 in
+  chassis.turn_to_angle(320, 8, 2, 0, 1100);                  // Quay phải 140 (về 320)
+  Cascade.spinFor(reverse, 800, deg, 100, velocityUnits::pct, false);  // Quay xong mới nâng
+  chassis.drive_distance(-21, 320, 4, 6, 1, 50, 2500);        // Lùi 21 in vào goal mới, 4V
+  Cascade.spinFor(fwd, 150, deg, 65, velocityUnits::pct);     // Hạ 150 để ghi điểm, 65% tốc
+  Clamp.set(false);                                           // Nhả
+  wait(50, msec);
+  cascadeHomeOn = true;                                       // Hạ nốt về vị trí đầu (rotation), không chờ
 }

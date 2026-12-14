@@ -63,6 +63,7 @@ void pre_auton() {
   vexcodeInit();
   default_constants();
   calibrate_inertial();
+  CascadeRotation.setPosition(0, degrees);   // Vị trí đầu cc = lúc bật chương trình (cc phải đang ở dưới)
 
   while (!auto_started) {
     Brain.Screen.clearScreen();
@@ -72,14 +73,14 @@ void pre_auton() {
     Brain.Screen.printAt(5, 80, "Chassis Heading Reading:");
     Brain.Screen.printAt(5, 100, "%f", chassis.get_absolute_heading());
     Brain.Screen.printAt(5, 120, "Selected Auton:");
-    if (current_auton_selection < 9) {
+    if (current_auton_selection < 10) {
       Brain.Screen.printAt(5, 140, "Auton %d", current_auton_selection + 1);
     }
 
     if (Brain.Screen.pressing()) {
       while (Brain.Screen.pressing()) {}
       current_auton_selection++;
-    } else if (current_auton_selection == 9) {
+    } else if (current_auton_selection == 10) {
       current_auton_selection = 0;
     }
     task::sleep(10);
@@ -101,6 +102,7 @@ void autonomous(void) {
     case 6: tank_odom_test();      break;
     case 7: odom_route_1();        break;
     case 8: recorded_auton();      break;
+    case 9: skill_code();          break;
   }
 }
 
@@ -111,7 +113,6 @@ void usercontrol(void) {
   bool clampReady = true;
   bool transmissionClosed = false;
   bool aWasPressed = false;
-  CascadeRotation.setPosition(0, degrees);
 
   while (true) {
     recorder_update();   // LEFT: bắt đầu / dừng ghi lái -> in code auton (xem recorder.cpp)
@@ -184,7 +185,8 @@ void usercontrol(void) {
     if (Controller1.ButtonX.pressing()) {
       auto_started = true;  // Dừng màn hình chọn auton để không đè lên kết quả test
       calibrate_inertial();
-      recorded_auton();
+      CascadeRotation.setPosition(0, degrees);   // Vị trí đầu cc = lúc bấm X (cc phải đang ở dưới)
+      skill_code();
     }
 
     // Lái arcade, tốc độ quay giảm còn 80%
